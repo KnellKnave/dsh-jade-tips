@@ -4,6 +4,8 @@
 
 类似 Minecraft 里 WAILA / Jade 的悬停信息：光标停在桌面图标上，屏幕顶部浮出一张卡片，告诉你这个文件、文件夹、快捷方式或程序到底是什么。
 
+![演示：悬停即见、程序身份与用途、文本预览](docs/images/demo.gif)
+
 ![悬停卡片](docs/images/card.png)
 
 ![文件夹预览](docs/images/folder.png)
