@@ -1,0 +1,12 @@
+- insert:
+    - id: jade-tips
+      name: 'dsh-jade-tips'
+      config:
+        enabled: true
+        theme: dark
+        dwellMs: 500
+        fadeMs: 3000
+        coordMode: raw
+        backdrop: solid
+        overflow: fit
+        aiLookup: true
