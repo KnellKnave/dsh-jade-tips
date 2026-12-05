@@ -1424,28 +1424,6 @@ function Start-Marquee($tb, [double]$dist, [double]$travel) {
   } catch { }
 }
 
-function Ensure-FolderPreviewWidth([string]$path) {
-  $maxW = 0.0
-  $n = 0
-  try {
-    foreach ($p in [System.IO.Directory]::EnumerateFileSystemEntries($path)) {
-      $w = Text-Width ([IO.Path]::GetFileName($p)) 11.5 $false
-      if ($w -gt $maxW) { $maxW = $w }
-      $n = $n + 1
-      if ($n -ge 40) { break }
-    }
-  } catch { }
-  if ($n -eq 0 -or $maxW -le 0) { return }
-  $needWin = [Math]::Min($script:maxCardWidth + 36.0, (2.0 * ($maxW + 22.0)) + 72.0)
-  if ($needWin -gt ($script:cardWinW + 2.0)) {
-    $script:cardWinW = $needWin
-    $script:lineWidth = $needWin - 72.0
-    $window.Width = $needWin
-    Update-Layout
-    LogIt ('folder width: ' + [math]::Round($needWin, 0))
-  }
-}
-
 function Add-PreviewBox {
   $srcPath = $script:lastCopyPath
   $found = $null
