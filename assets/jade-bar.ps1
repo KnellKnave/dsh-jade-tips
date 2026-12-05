@@ -272,6 +272,7 @@ function Build-Card([string]$name) {
   $sub = $path
   $meta = ''
   $copy = $path
+  $previewable = $true
 
   if ($path.StartsWith('::')) {
     $kind = '系统项'
@@ -286,6 +287,7 @@ function Build-Card([string]$name) {
         }
         if (($rf + $rd) -eq 0) {
           $meta = '空'
+          $previewable = $false
         } else {
           $parts = @()
           if ($rf -gt 0) { $parts += ('{0} 个文件' -f $rf) }
@@ -315,6 +317,7 @@ function Build-Card([string]$name) {
     $w = (Get-Item -LiteralPath $path -ErrorAction SilentlyContinue).LastWriteTime
     if ($files -eq 0 -and $dirs -eq 0) {
       $meta = '空'
+      $previewable = $false
     } else {
       $parts = @()
       if ($files -gt 0) { $parts += ('{0} 个文件' -f $files) }
@@ -346,7 +349,7 @@ function Build-Card([string]$name) {
       $risk = [string]$rq.level
     } catch { }
   }
-  $card = @{ title = $title; kind = $kind; sub = $sub; meta = $meta; copy = $copy; risk = $risk }
+  $card = @{ title = $title; kind = $kind; sub = $sub; meta = $meta; copy = $copy; risk = $risk; previewable = $previewable }
   return $card
 }
 
@@ -549,9 +552,17 @@ function New-CardLine($text, $size, $color, $bold, $top, $suffix, $suffixColor) 
   return @{ grid = $grid; text = $tb; width = $w }
 }
 
+function Update-Hint {
+  if ($null -eq $script:hintTb) { return }
+  if (-not $script:pinned) { $script:hintTb.Text = '中键锁定'; return }
+  if ($script:previewable -eq $false) { $script:hintTb.Text = '中键解除'; return }
+  if ($script:previewOn) { $script:hintTb.Text = '收起 ▸ · 中键解除' } else { $script:hintTb.Text = '预览 ▸ · 中键解除' }
+}
+
 function Set-CardView($card) {
   Stop-DescWatch
   $script:currentCard = $card
+  $script:previewable = ($card.previewable -ne $false)
   $script:subTb = $null
   $script:subFull = ''
   $panel.Children.Clear()
@@ -1444,18 +1455,18 @@ function Add-PreviewBox {
 
 function Toggle-Preview {
   if (-not $script:pinned) { return }
+  if ($script:previewable -eq $false) { return }
   if ($script:previewOn) {
     if ($null -ne $script:currentCard) { Set-CardView $script:currentCard }
-    if ($null -ne $script:hintTb -and $script:pinned) { $script:hintTb.Text = '预览 ▸ · 中键解除' }
+    Update-Hint
     Update-Layout
-    if ($null -ne $script:hintTb) { $script:hintTb.Text = '预览 ▸ · 中键解除' }
     return
   }
   Add-PreviewBox
   $window.MaxHeight = 520
   Update-Layout
 
-  if ($null -ne $script:hintTb) { $script:hintTb.Text = '收起 ▸ · 中键解除' }
+  Update-Hint
   LogIt ('preview on: ' + $script:lastCopyPath)
 }
 
@@ -1475,7 +1486,7 @@ function Toggle-Pin {
   if ($null -ne $script:currentCard) { Set-CardView $script:currentCard }
   if ($wasPreview -and $script:pinned) { Add-PreviewBox }
   if ($null -ne $script:hintTb) {
-    if ($script:pinned) { $script:hintTb.Text = '预览 ▸ · 中键解除' } else { $script:hintTb.Text = '中键锁定' }
+    Update-Hint
   }
   Update-Layout
   LogIt ('pin=' + $script:pinned + ' hwnd=' + $h + ' ex=' + $ex + ' after=' + $after)
