@@ -1,14 +1,36 @@
 {
   "name": "dsh-jade-tips",
   "version": "0.3.0",
-  "private": true,
   "type": "module",
-  "description": "Floating hover card for desktop icons, shortcuts and folders on Windows.",
+  "description": "Jade-style hover card for Windows desktop icons: file info, folder contents, exe identity, trust level and AI-summarised purpose.",
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "cordis.patch.yml", "assets", "locale/*.json", "docs", "icon.svg"],
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "assets",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "windows",
+    "desktop",
+    "tooltip",
+    "wpf"
+  ]
 }
