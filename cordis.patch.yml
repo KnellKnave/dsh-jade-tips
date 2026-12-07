@@ -12,3 +12,5 @@
         aiLookup: true
         notifyOnDone: true
         toastMs: 4000
+        toastSound: true
+        toastFlash: true

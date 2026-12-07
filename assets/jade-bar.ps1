@@ -24,7 +24,9 @@
   [string]$ToastBody = '',
   [int]$ToastMs = 4000,
   [switch]$OnlyIfBackground,
-  [string]$ToastFile = ''
+  [string]$ToastFile = '',
+  [switch]$NoSound,
+  [switch]$NoFlash
 )
 
 Add-Type -AssemblyName PresentationFramework
@@ -127,6 +129,22 @@ public class JadeWin {
     return name != null && name.Length > 0;
   }
 
+  [DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FLASHWINFO fw);
+  [StructLayout(LayoutKind.Sequential)]
+  public struct FLASHWINFO {
+    public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout;
+  }
+  public static void FlashTaskbar(IntPtr h) {
+    try {
+      var fw = new FLASHWINFO();
+      fw.cbSize = (uint)Marshal.SizeOf(typeof(FLASHWINFO));
+      fw.hwnd = h;
+      fw.dwFlags = 0x00000002 | 0x0000000C; // FLASHW_ALL | FLASHW_TIMERNOFG
+      fw.uCount = 6;
+      fw.dwTimeout = 0;
+      FlashWindowEx(ref fw);
+    } catch { }
+  }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, ref uint pid);
 
@@ -1653,6 +1671,22 @@ function Slide-CardTo([double]$targetTop, [int]$ms) {
   }
 }
 
+function Invoke-ToastCue([switch]$NoSound, [switch]$NoFlash) {
+  try {
+    if (-not $NoSound) {
+      try { [System.Media.SystemSounds]::Asterisk.Play() } catch { }
+    }
+    if (-not $NoFlash) {
+      try {
+        $p = Get-Process 'DeepSeek Harness' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+        if ($null -ne $p) { [JadeWin]::FlashTaskbar($p.MainWindowHandle); LogIt 'toast: taskbar flash' }
+      } catch { }
+    }
+  } catch {
+    LogIt ('cue error: ' + $_.Exception.Message)
+  }
+}
+
 function Start-Shake {
   try {
     $script:shakeCenter = $window.Left
@@ -1776,6 +1810,7 @@ function Show-ToastCard([string]$title, [string]$body) {
         if (-not $script:shown) { Show-Bar }
         $window.Top = $script:waTop - 44
         Slide-CardTo ($script:waTop - 4) 200
+        Invoke-ToastCue -NoSound:$NoSound -NoFlash:$NoFlash
         Start-Shake
         $ht = New-Object System.Windows.Threading.DispatcherTimer
         $ht.Interval = [TimeSpan]::FromMilliseconds($ToastMs)

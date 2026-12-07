@@ -87,6 +87,8 @@ export function apply(ctx, config) {
     TOAST_FILE,
     '-ToastMs',
     String(toastMs),
+    ...(options.toastSound === false ? ['-NoSound'] : []),
+    ...(options.toastFlash === false ? ['-NoFlash'] : []),
     '-Log',
     LOG,
   ]
