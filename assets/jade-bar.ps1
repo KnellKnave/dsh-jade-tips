@@ -1629,6 +1629,7 @@ $script:shakeStep = 0
 $script:shakeCenter = 0.0
 $script:toastRestore = $null
 $script:toastOpen = $false
+$script:toastStartTick = 0
 $script:savedCard = $null
 $script:toastKey = ''
 $script:currentCard = $null
@@ -1791,9 +1792,12 @@ function Close-ToastCard {
 function Show-ToastCard([string]$title, [string]$body) {
   try {
     Close-ToastWindow
-    $script:savedCard = $script:currentCard
-    $script:toastKey = $script:lastKey
+    if (-not $script:toastOpen) {
+      $script:savedCard = $script:currentCard
+      $script:toastKey = $script:lastKey
+    }
     $script:toastOpen = $true
+    $script:toastStartTick = [Environment]::TickCount
     $h = 0
     try { $h = $window.ActualHeight } catch { }
     if ($h -le 0) { $h = 140 }
@@ -1967,6 +1971,10 @@ $tick = {
 
   $script:goneAt = Get-Date
 
+  if ($script:toastOpen -and (([Environment]::TickCount - $script:toastStartTick)) -gt 15000) {
+    LogIt 'toast: watchdog reset (state stuck)'
+    $script:toastOpen = $false
+  }
   if ($script:toastOpen) { return }
   if ($script:shown -and (-not $script:pinned)) {
     if (($pt.X -ne $script:lastX) -or ($pt.Y -ne $script:lastY)) {
