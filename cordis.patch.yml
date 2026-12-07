@@ -11,4 +11,4 @@
         overflow: fit
         aiLookup: true
         notifyOnDone: true
-        toastMs: 2600
+        toastMs: 4000

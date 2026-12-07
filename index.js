@@ -58,7 +58,7 @@ export function apply(ctx, config) {
   const fadeRaw = Number(options.fadeMs)
   const fadeMs = Number.isFinite(fadeRaw) && fadeRaw >= 0 ? fadeRaw : 3000
   const toastRaw = Number(options.toastMs)
-  const toastMs = Number.isFinite(toastRaw) ? Math.max(TOAST_MIN_MS, toastRaw) : 2600
+  const toastMs = Number.isFinite(toastRaw) ? Math.max(TOAST_MIN_MS, toastRaw) : 4000
 
   const args = [
     '-STA',
@@ -152,7 +152,7 @@ export function apply(ctx, config) {
  * process; the script itself re-checks the foreground window before painting.
  */
 function startNotify(ctx, options) {
-  const toastMs = Number.isFinite(Number(options.toastMs)) ? Math.max(TOAST_MIN_MS, Number(options.toastMs)) : 2600
+  const toastMs = Number.isFinite(Number(options.toastMs)) ? Math.max(TOAST_MIN_MS, Number(options.toastMs)) : 4000
   const runningSince = new Map()
   let off = null
 

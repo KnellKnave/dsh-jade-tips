@@ -22,7 +22,7 @@
   [switch]$Toast,
   [string]$ToastTitle = 'DSH',
   [string]$ToastBody = '',
-  [int]$ToastMs = 2500,
+  [int]$ToastMs = 4000,
   [switch]$OnlyIfBackground,
   [string]$ToastFile = ''
 )
@@ -1605,6 +1605,10 @@ function Resolve-ExplorerPath([IntPtr]$rootHwnd, [string]$name) {
 # ---------- in-process toast (command file) ----------
 $script:toastWin = $null
 $script:toastHold = $null
+$script:shakeTimer = $null
+$script:shakeSeq = @()
+$script:shakeStep = 0
+$script:shakeCenter = 0.0
 $script:toastRestore = $null
 $script:toastOpen = $false
 $script:savedCard = $null
@@ -1645,6 +1649,37 @@ function Slide-CardTo([double]$targetTop, [int]$ms) {
     LogIt ('slide: ' + [int]$fromTop + ' -> ' + [int]$targetTop)
   } catch {
     LogIt ('slide error: ' + $_.Exception.Message)
+  }
+}
+
+function Start-Shake {
+  try {
+    $script:shakeCenter = $window.Left
+    # 前 5 个 0 = 约 225ms 等待滑入结束，然后左右抖三下
+    $script:shakeSeq = @(0, 0, 0, 0, 0, -14, 14, -10, 10, -6, 6, 0)
+    $script:shakeStep = 0
+    if ($null -eq $script:shakeTimer) {
+      $script:shakeTimer = New-Object System.Windows.Threading.DispatcherTimer
+      $script:shakeTimer.Interval = [TimeSpan]::FromMilliseconds(45)
+      $script:shakeTimer.Add_Tick({
+        try {
+          if ($null -eq $script:shakeTimer) { return }
+          $script:shakeStep = $script:shakeStep + 1
+          if ($script:shakeStep -ge $script:shakeSeq.Count) {
+            $script:shakeTimer.Stop()
+            $window.Left = $script:shakeCenter
+            return
+          }
+          $window.Left = $script:shakeCenter + $script:shakeSeq[$script:shakeStep]
+        } catch {
+          if ($null -ne $script:shakeTimer) { $script:shakeTimer.Stop() }
+        }
+      })
+    }
+    $script:shakeTimer.Start()
+    LogIt 'toast: shake'
+  } catch {
+    LogIt ('shake error: ' + $_.Exception.Message)
   }
 }
 
@@ -1736,6 +1771,7 @@ function Show-ToastCard([string]$title, [string]$body) {
         if (-not $script:shown) { Show-Bar }
         $window.Top = $script:waTop - 44
         Slide-CardTo ($script:waTop - 4) 200
+        Start-Shake
         $ht = New-Object System.Windows.Threading.DispatcherTimer
         $ht.Interval = [TimeSpan]::FromMilliseconds($ToastMs)
         $script:toastHold = $ht
