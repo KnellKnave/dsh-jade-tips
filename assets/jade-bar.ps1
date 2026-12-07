@@ -590,7 +590,6 @@ function Set-CardView($card) {
   $script:previewable = ($card.previewable -ne $false)
   $script:subTb = $null
   $script:subFull = ''
-  $script:lastCard = $card
   $panel.Children.Clear()
   $script:lastCopyPath = [string]$card.copy
   LogIt ('card: ' + $card.title + ' | copy=' + $script:lastCopyPath)
@@ -1527,6 +1526,10 @@ function Show-Bar {
     $ex = [JadeWin]::GetWindowLongPtr($h, -20).ToInt64()
     $ex = $ex -bor 0x08000000 -bor 0x00000020 -bor 0x00000080
     [void][JadeWin]::SetWindowLongPtr($h, -20, [IntPtr]$ex)
+    if ($script:cardOffscreen -or $window.Top -lt ($script:waTop - 40)) {
+      $script:cardOffscreen = $false
+      $window.Top = $script:waTop - 4
+    }
     $script:shown = $true
     $script:faded = $false
     $window.Opacity = 1.0
@@ -1650,8 +1653,11 @@ function Hide-CardForToast {
 function Restore-CardAfterToast {
   if (-not $script:cardOffscreen) { return }
   $script:cardOffscreen = $false
-  if (-not $script:shown) { return }
-  Slide-CardTo ($script:waTop - 4) 240
+  if ($script:shown) {
+    Slide-CardTo ($script:waTop - 4) 240
+  } else {
+    $window.Top = $script:waTop - 4
+  }
 }
 
 function Close-ToastWindow {
@@ -1666,11 +1672,8 @@ function Close-ToastWindow {
 }
 
 function Close-ToastCard {
-  LogIt 'close: 1'
-  try { Close-ToastWindow } catch { LogIt ('close win err: ' + $_.Exception.Message) }
-  LogIt 'close: 2'
-  try { Restore-CardAfterToast } catch { LogIt ('close restore err: ' + $_.Exception.Message + ' @' + $_.InvocationInfo.ScriptLineNumber) }
-  LogIt 'close: 3'
+  try { Close-ToastWindow } catch { LogIt ('toast close error: ' + $_.Exception.Message) }
+  try { Restore-CardAfterToast } catch { LogIt ('toast restore error: ' + $_.Exception.Message) }
 }
 
 function Show-ToastCard([string]$title, [string]$body) {
@@ -1761,6 +1764,13 @@ function Poll-ToastFile {
     try { $ts = [int64]$obj.ts } catch { }
     if ($ts -le $script:lastToastTs) { return }
     $script:lastToastTs = $ts
+    $fgName = ''
+    try { $fgName = [JadeWin]::ForegroundProcessName() } catch { }
+    LogIt ('toast: foreground=[' + $fgName + ']')
+    if ($fgName -eq 'DeepSeek Harness') {
+      LogIt 'toast skipped: DSH is foreground'
+      return
+    }
     Hide-CardForToast | Out-Null
     Show-ToastCard ([string]$obj.title) ([string]$obj.body)
   } catch {

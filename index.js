@@ -83,6 +83,8 @@ export function apply(ctx, config) {
     String(process.pid),
     '-ToastFile',
     TOAST_FILE,
+    '-ToastMs',
+    String(toastMs),
     '-Log',
     LOG,
   ]
