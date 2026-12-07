@@ -1774,6 +1774,8 @@ function Close-ToastCard {
           LogIt 'toast: card restored'
         } else {
           Hide-Bar
+          # 消息卡结束后不再等 500ms 驻留：把计时提前作废，下一次命中立刻出卡
+          $script:since = (Get-Date).AddMilliseconds(-1 * ($DwellMs + 50))
           LogIt ('toast: hidden after toast (sameTarget=' + $sameTarget + ' key=[' + $script:lastKey + '])')
         }
       } catch {
