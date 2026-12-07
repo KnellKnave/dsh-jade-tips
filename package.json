@@ -1,6 +1,6 @@
 {
   "name": "dsh-jade-tips",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "description": "Jade-style hover card for Windows desktop icons: file info, folder contents, exe identity, trust level and AI-summarised purpose.",
   "exports": {

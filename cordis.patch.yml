@@ -10,3 +10,5 @@
         backdrop: solid
         overflow: fit
         aiLookup: true
+        notifyOnDone: true
+        toastMs: 2600

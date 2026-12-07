@@ -85,6 +85,8 @@ pnpm add link:/path/to/dsh-jade-tips
 |---|---|---|
 | `enabled` | `true` | 总开关 |
 | `theme` | `dark` | `dark` / `light` / `auto` |
+| `notifyOnDone` | `true` | DSH 在后台时，任务结束弹一张卡片 |
+| `toastMs` | `2600` | 那张卡片停留多久（毫秒） |
 | `dwellMs` | `500` | 悬停多久后出卡 |
 | `fadeMs` | `3000` | 无操作多久后熄灯 |
 | `coordMode` | `raw` | 光标坐标模式，通常无需改 |

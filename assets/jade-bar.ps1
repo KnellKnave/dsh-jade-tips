@@ -18,7 +18,12 @@
   [switch]$Acrylic,
   [ValidateSet('elide','marquee','fit')][string]$Overflow = 'fit',
   [switch]$ForcePreview,
-  [string]$PreviewPath = ''
+  [string]$PreviewPath = '',
+  [switch]$Toast,
+  [string]$ToastTitle = 'DSH',
+  [string]$ToastBody = '',
+  [int]$ToastMs = 2500,
+  [switch]$OnlyIfBackground
 )
 
 Add-Type -AssemblyName PresentationFramework
@@ -121,6 +126,21 @@ public class JadeWin {
     return name != null && name.Length > 0;
   }
 
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, ref uint pid);
+
+  public static string ForegroundProcessName() {
+    try {
+      IntPtr h = GetForegroundWindow();
+      if (h == IntPtr.Zero) return "";
+      uint pid = 0;
+      GetWindowThreadProcessId(h, ref pid);
+      if (pid == 0) return "";
+      var pr = System.Diagnostics.Process.GetProcessById((int)pid);
+      return pr.ProcessName;
+    } catch { return ""; }
+  }
+
   [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
   [DllImport("user32.dll")] public static extern IntPtr GetThreadDpiAwarenessContext();
   [DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr ctx);
@@ -209,7 +229,7 @@ function LogIt([string]$s) {
   try { [IO.File]::AppendAllText($Log, ((Get-Date -Format 'HH:mm:ss.fff') + '  ' + $s + "`r`n"), [Text.Encoding]::UTF8) } catch { }
 }
 
-if (-not $ForceShow) {
+if (-not $ForceShow -and -not $Toast) {
   $created = $false
   $script:mutex = New-Object System.Threading.Mutex($true, 'Local\DSHJadeTips', [ref]$created)
   if (-not $created) {
@@ -557,6 +577,7 @@ function New-CardLine($text, $size, $color, $bold, $top, $suffix, $suffixColor) 
 
 function Update-Hint {
   if ($null -eq $script:hintTb) { return }
+  if ($script:toastMode) { $script:hintTb.Text = ''; return }
   if (-not $script:pinned) { $script:hintTb.Text = '中键锁定'; return }
   if ($script:previewable -eq $false) { $script:hintTb.Text = '中键解除'; return }
   if ($script:previewOn) { $script:hintTb.Text = '收起 ▸ · 中键解除' } else { $script:hintTb.Text = '预览 ▸ · 中键解除' }
@@ -572,11 +593,12 @@ function Set-CardView($card) {
   $script:lastCopyPath = [string]$card.copy
   LogIt ('card: ' + $card.title + ' | copy=' + $script:lastCopyPath)
 
-  $hintText = '中键锁定'
+  $hintText = $(if ($script:toastMode) { '' } else { '中键锁定' })
   $hintW = Text-Width $hintText 10 $false
   $hintPinned = Text-Width '预览 ▸ · 中键解除' 10 $false
   if ($hintPinned -gt $hintW) { $hintW = $hintPinned }
   $reserve = 16.0 + $hintW + 8.0
+  if ($script:toastMode) { $reserve = 12.0 }
 
   $items = @()
 
@@ -1045,6 +1067,7 @@ $script:descTimer = $null
 $script:descTb = $null
 $script:descPath = ''
 $script:descStartTick = 0
+$script:toastMode = $false
 $script:utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 function Read-ExeDescCache([string]$path) {
@@ -1713,7 +1736,33 @@ $tick = {
 
 $script:timer.Add_Tick($tick)
 
-if ($ForceShow) {
+if ($Toast) {
+  $skip = $false
+  if ($OnlyIfBackground) {
+    $fg = ''
+    try { $fg = [JadeWin]::ForegroundProcessName() } catch { }
+    LogIt ('toast: foreground=' + $fg)
+    if ($fg -eq 'DeepSeek Harness') { $skip = $true }
+  }
+  if ($skip) {
+    LogIt 'toast: skipped (DSH is foreground)'
+    try { $app.Shutdown() } catch { }
+  } else {
+    LogIt ('toast: ' + $ToastTitle + ' | ' + $ToastBody)
+    $script:toastMode = $true
+    $card = @{ title = $ToastTitle; kind = ''; sub = $ToastBody; meta = ''; copy = '' }
+    Apply-AutoTheme
+    Set-CardView $card
+    Show-Bar
+    $tt = New-Object System.Windows.Threading.DispatcherTimer
+    $tt.Interval = [TimeSpan]::FromMilliseconds($ToastMs)
+    $tt.Add_Tick({
+      $tt.Stop()
+      try { $script:window.Close() } catch { }
+    })
+    $tt.Start()
+  }
+} elseif ($ForceShow) {
   $card = $null
   if (-not [string]::IsNullOrEmpty($PreviewPath)) {
     $card = @{ title = [IO.Path]::GetFileName($PreviewPath); kind = '文件'; sub = $PreviewPath; meta = ''; copy = $PreviewPath }

@@ -25,6 +25,7 @@ const DESC_TTL_MS = 7 * 24 * 3600 * 1000
 const TICK_MS = 4000
 const BATCH = 3
 const LOOKUP_TIMEOUT_MS = 25000
+const TOAST_MIN_MS = 600
 
 function withTimeout(promise, ms, label) {
   return Promise.race([
@@ -131,9 +132,73 @@ export function apply(ctx, config) {
 
   launch()
   const stopLookup = options.aiLookup === false ? () => {} : startLookup(ctx, options)
+  const stopNotify = options.notifyOnDone === false ? () => {} : startNotify(ctx, options)
   ctx.effect(() => stop)
   ctx.effect(() => stopLookup)
+  ctx.effect(() => stopNotify)
   return stop
+}
+
+/**
+ * Show a card when a DSH turn finishes while the DSH window is not in front.
+ * Subscribes to `agent/status` (running -> idle) and spawns a short-lived card
+ * process; the script itself re-checks the foreground window before painting.
+ */
+function startNotify(ctx, options) {
+  const toastMs = Number.isFinite(Number(options.toastMs)) ? Math.max(TOAST_MIN_MS, Number(options.toastMs)) : 2600
+  const runningSince = new Map()
+  let off = null
+
+  const showToast = (title, body) => {
+    try {
+      const args = [
+        '-STA', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-WindowStyle', 'Hidden', '-File', SCRIPT,
+        '-Toast',
+        '-ToastTitle', title,
+        '-ToastBody', body,
+        '-ToastMs', String(toastMs),
+        '-OnlyIfBackground',
+        '-Log', LOG,
+      ]
+      spawn('powershell.exe', args, { windowsHide: true, stdio: 'ignore' })
+    } catch (error) {
+      warn('jade-tips: toast spawn failed: ' + String(error))
+    }
+  }
+
+  try {
+    off = ctx.on('agent/status', (payload) => {
+      try {
+        const status = String(payload?.status ?? '')
+        const agent = payload?.agent
+        const key = String(agent?.id ?? agent?.session?.id ?? 'default')
+        if (status === 'running') {
+          runningSince.set(key, Date.now())
+          return
+        }
+        if (status !== 'idle') return
+        const started = runningSince.get(key)
+        runningSince.delete(key)
+        if (!started) return
+        const seconds = Math.max(1, Math.round((Date.now() - started) / 1000))
+        const mins = Math.floor(seconds / 60)
+        const rest = seconds % 60
+        const dur = mins > 0 ? (mins + ' 分 ' + rest + ' 秒') : (seconds + ' 秒')
+        showToast('DSH · 任务完成', '本轮已结束 · 用时 ' + dur)
+      } catch (error) {
+        warn('jade-tips: notify handler failed: ' + String(error))
+      }
+    })
+  } catch (error) {
+    warn('jade-tips: agent/status subscription failed: ' + String(error))
+  }
+
+  return () => {
+    try {
+      if (typeof off === 'function') off()
+    } catch {}
+  }
 }
 
 function warn(message) {
