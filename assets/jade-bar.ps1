@@ -1612,6 +1612,7 @@ $script:shakeCenter = 0.0
 $script:toastRestore = $null
 $script:toastOpen = $false
 $script:savedCard = $null
+$script:toastKey = ''
 $script:currentCard = $null
 $script:toastPayload = $null
 $script:slideTimer = $null
@@ -1730,14 +1731,15 @@ function Close-ToastCard {
     $rt.Add_Tick({
       try {
         if ($null -ne $script:toastRestore) { $script:toastRestore.Stop() }
-        if ($null -ne $script:savedCard -and $script:shown) {
+        $sameTarget = ([string]$script:lastKey -eq [string]$script:toastKey)
+        if ($null -ne $script:savedCard -and $script:shown -and $sameTarget) {
           $script:toastMode = $false
           Set-CardView $script:savedCard
           Slide-CardTo ($script:waTop - 4) 200
           LogIt 'toast: card restored'
         } else {
           Hide-Bar
-          LogIt 'toast: hidden after toast'
+          LogIt ('toast: hidden after toast (sameTarget=' + $sameTarget + ' key=[' + $script:lastKey + '])')
         }
       } catch {
         LogIt ('toast restore error: ' + $_.Exception.Message)
@@ -1753,6 +1755,7 @@ function Show-ToastCard([string]$title, [string]$body) {
   try {
     Close-ToastWindow
     $script:savedCard = $script:currentCard
+    $script:toastKey = $script:lastKey
     $script:toastOpen = $true
     $h = 0
     try { $h = $window.ActualHeight } catch { }
@@ -1925,6 +1928,7 @@ $tick = {
 
   $script:goneAt = Get-Date
 
+  if ($script:toastOpen) { return }
   if ($script:shown -and (-not $script:pinned)) {
     if (($pt.X -ne $script:lastX) -or ($pt.Y -ne $script:lastY)) {
       $script:lastX = $pt.X
@@ -1937,7 +1941,6 @@ $tick = {
     }
   }
 
-  if ($script:toastOpen) { return }
   if (-not $script:shown -and ((Get-Date) - $script:since).TotalMilliseconds -ge $DwellMs) {
     try {
       $pn1 = $null; $pn2 = $null; $pa = 0; $pb = 0; $pc = 0; $pd = 0
