@@ -262,9 +262,12 @@ function Fmt-Size([long]$b) {
 }
 
 
-function Build-Card([string]$name) {
-  Refresh-DesktopMap
-  $path = $script:desktopMap[$name]
+function Build-Card([string]$name, [string]$forcedPath = '') {
+  $path = $forcedPath
+  if ([string]::IsNullOrEmpty($path)) {
+    Refresh-DesktopMap
+    $path = $script:desktopMap[$name]
+  }
   if ([string]::IsNullOrEmpty($path)) { return $null }
 
   $title = $name
@@ -1525,6 +1528,50 @@ function Hide-Bar {
   }
 }
 
+# ---------- explorer support ----------
+$script:shellApp = $null
+$script:explRoot = [IntPtr]::Zero
+
+function Get-ExplorerFolder([IntPtr]$rootHwnd) {
+  try {
+    if ($null -eq $script:shellApp) { $script:shellApp = New-Object -ComObject Shell.Application }
+    foreach ($w in $script:shellApp.Windows()) {
+      try { if ([int]$w.HWND -eq [int]$rootHwnd) { return [string]$w.Document.Folder.Self.Path } } catch { }
+    }
+  } catch { }
+  return $null
+}
+
+function Get-ExplorerTarget([int]$x, [int]$y) {
+  try {
+    $pt = New-Object System.Windows.Point -ArgumentList $x, $y
+    $cur = [System.Windows.Automation.AutomationElement]::FromPoint($pt)
+    for ($i = 0; $i -lt 10 -and $null -ne $cur; $i++) {
+      if ($cur.Current.ControlType.ProgrammaticName -eq 'ControlType.ListItem') {
+        $nm = [string]$cur.Current.Name
+        if (-not [string]::IsNullOrEmpty($nm)) { return @{ Name = $nm } }
+        return $null
+      }
+      $cur = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($cur)
+    }
+  } catch { }
+  return $null
+}
+
+function Resolve-ExplorerPath([IntPtr]$rootHwnd, [string]$name) {
+  $folder = Get-ExplorerFolder $rootHwnd
+  if ([string]::IsNullOrEmpty($folder)) { return $null }
+  $full = Join-Path $folder $name
+  if (Test-Path -LiteralPath $full) { return $full }
+  try {
+    $hit = Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop |
+      Where-Object { $_.Name -eq $name -or $_.BaseName -eq $name } |
+      Select-Object -First 1
+    if ($null -ne $hit) { return $hit.FullName }
+  } catch { }
+  return $null
+}
+
 # ---------- poll loop ----------
 $script:timer = New-Object System.Windows.Threading.DispatcherTimer
 $script:timer.Interval = [TimeSpan]::FromMilliseconds($IntervalMs)
@@ -1574,9 +1621,17 @@ $tick = {
   try { $cls = [JadeWin]::Cls($hwnd) } catch { }
 
   $isDesktop = ($hwnd -eq $script:listHwnd) -or ($cls -eq 'SysListView32' -and $hwnd -eq $script:listHwnd) -or ($cls -eq 'Progman') -or ($cls -eq 'WorkerW') -or ($cls -eq 'SHELLDLL_DefView')
-  $script:dbg = 'xy=' + $pt.X + ',' + $pt.Y + ' logical=' + $lx + ',' + $ly + ' hwnd=' + $hwnd + ' list=' + $script:listHwnd + ' cls=' + $cls + ' desk=' + $isDesktop
-
+  $isExplorer = $false
+  $explRoot = [IntPtr]::Zero
   if (-not $isDesktop) {
+    try {
+      $root = [JadeWin]::GetAncestor($hwnd, 2)
+      if ([JadeWin]::Cls($root) -eq 'CabinetWClass') { $isExplorer = $true; $explRoot = $root }
+    } catch { }
+  }
+  $script:dbg = 'xy=' + $pt.X + ',' + $pt.Y + ' hwnd=' + $hwnd + ' list=' + $script:listHwnd + ' cls=' + $cls + ' desk=' + $isDesktop + ' expl=' + $isExplorer
+
+  if (-not $isDesktop -and -not $isExplorer) {
     if ($script:shown) {
       if (((Get-Date) - $script:goneAt).TotalMilliseconds -gt $HideMs) { Hide-Bar }
     }
@@ -1592,7 +1647,13 @@ $tick = {
     $lx = [int]($pt.X / $script:dpiScale)
     $ly = [int]($pt.Y / $script:dpiScale)
   }
-  try { $ok = [JadeWin]::HitTest($script:listHwnd, $lx, $ly, [ref]$name, [ref]$rx, [ref]$ry, [ref]$rw, [ref]$rh) } catch { }
+  if ($isExplorer) {
+    $script:explRoot = $explRoot
+    $ex = Get-ExplorerTarget $lx $ly
+    if ($null -ne $ex) { $name = $ex.Name; $ok = $true }
+  } else {
+    try { $ok = [JadeWin]::HitTest($script:listHwnd, $lx, $ly, [ref]$name, [ref]$rx, [ref]$ry, [ref]$rw, [ref]$rh) } catch { }
+  }
 
   if (-not $ok -or [string]::IsNullOrEmpty($name) -or $name -eq '桌面') {
     $script:dbg = $script:dbg + ' ok=' + $ok + ' name=[' + $name + ']'
@@ -1633,7 +1694,13 @@ $tick = {
       $h2 = [JadeWin]::HitTest($script:listHwnd, [int]($pt.X / $script:dpiScale), [int]($pt.Y / $script:dpiScale), [ref]$pn2, [ref]$pa, [ref]$pb, [ref]$pc, [ref]$pd)
       LogIt ('probe xy=' + $pt.X + ',' + $pt.Y + ' raw=[' + $pn1 + '] scaled=[' + $pn2 + ']')
     } catch { }
-    $card = Build-Card $name
+    $card = $null
+    if ($isExplorer) {
+      $fp = Resolve-ExplorerPath $script:explRoot $name
+      if (-not [string]::IsNullOrEmpty($fp)) { $card = Build-Card $name $fp }
+    } else {
+      $card = Build-Card $name
+    }
     if ($null -ne $card) {
       if ($script:shown) { Hide-Bar }
       Apply-AutoTheme
