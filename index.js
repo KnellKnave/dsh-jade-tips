@@ -150,12 +150,15 @@ export function apply(ctx, config) {
 
 /**
  * Show a card when a DSH turn finishes while the DSH window is not in front.
- * Subscribes to `agent/status` (running -> idle) and spawns a short-lived card
- * process; the script itself re-checks the foreground window before painting.
+ * Subscribes to `agent/status` (running -> idle) and writes a command file that
+ * the resident card process polls; that process re-checks the foreground window
+ * and paints the card in its own window.
  */
 function startNotify(ctx, options) {
   const toastMs = Number.isFinite(Number(options.toastMs)) ? Math.max(TOAST_MIN_MS, Number(options.toastMs)) : 4000
   const runningSince = new Map()
+  const THROTTLE_MS = 2500
+  let lastToastAt = 0
   let off = null
 
   const showToast = (title, body) => {
@@ -184,6 +187,9 @@ function startNotify(ctx, options) {
         const started = runningSince.get(key)
         runningSince.delete(key)
         if (!started) return
+        const now = Date.now()
+        if (now - lastToastAt < THROTTLE_MS) return
+        lastToastAt = now
         const seconds = Math.max(1, Math.round((Date.now() - started) / 1000))
         const mins = Math.floor(seconds / 60)
         const rest = seconds % 60
