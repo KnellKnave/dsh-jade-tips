@@ -6,7 +6,7 @@
  * desktop icon list through MSAA hit-testing and paints a WPF window.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,6 +26,7 @@ const TICK_MS = 4000
 const BATCH = 3
 const LOOKUP_TIMEOUT_MS = 25000
 const TOAST_MIN_MS = 600
+const TOAST_FILE = join(DATA_DIR, 'toast.json')
 
 function withTimeout(promise, ms, label) {
   return Promise.race([
@@ -80,6 +81,8 @@ export function apply(ctx, config) {
     ...(acrylic ? ['-Acrylic'] : []),
     '-ParentPid',
     String(process.pid),
+    '-ToastFile',
+    TOAST_FILE,
     '-Log',
     LOG,
   ]
@@ -151,19 +154,13 @@ function startNotify(ctx, options) {
 
   const showToast = (title, body) => {
     try {
-      const args = [
-        '-STA', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-        '-WindowStyle', 'Hidden', '-File', SCRIPT,
-        '-Toast',
-        '-ToastTitle', title,
-        '-ToastBody', body,
-        '-ToastMs', String(toastMs),
-        '-OnlyIfBackground',
-        '-Log', LOG,
-      ]
-      spawn('powershell.exe', args, { windowsHide: true, stdio: 'ignore' })
+      mkdirSync(DATA_DIR, { recursive: true })
+      const payload = JSON.stringify({ title, body, ts: Date.now(), toastMs })
+      const tmp = TOAST_FILE + '.tmp'
+      writeFileSync(tmp, payload, 'utf8')
+      renameSync(tmp, TOAST_FILE)
     } catch (error) {
-      warn('jade-tips: toast spawn failed: ' + String(error))
+      warn('jade-tips: toast write failed: ' + String(error))
     }
   }
 

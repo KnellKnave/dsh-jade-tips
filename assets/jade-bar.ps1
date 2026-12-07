@@ -23,7 +23,8 @@
   [string]$ToastTitle = 'DSH',
   [string]$ToastBody = '',
   [int]$ToastMs = 2500,
-  [switch]$OnlyIfBackground
+  [switch]$OnlyIfBackground,
+  [string]$ToastFile = ''
 )
 
 Add-Type -AssemblyName PresentationFramework
@@ -589,6 +590,7 @@ function Set-CardView($card) {
   $script:previewable = ($card.previewable -ne $false)
   $script:subTb = $null
   $script:subFull = ''
+  $script:lastCard = $card
   $panel.Children.Clear()
   $script:lastCopyPath = [string]$card.copy
   LogIt ('card: ' + $card.title + ' | copy=' + $script:lastCopyPath)
@@ -1595,6 +1597,177 @@ function Resolve-ExplorerPath([IntPtr]$rootHwnd, [string]$name) {
   return $null
 }
 
+# ---------- in-process toast (command file) ----------
+$script:toastWin = $null
+$script:slideTimer = $null
+$script:slideStep = 0
+$script:slideFrom = 0.0
+$script:slideTo = 0.0
+$script:slideTotal = 12
+$script:cardOffscreen = $false
+$script:waTop = [System.Windows.SystemParameters]::WorkArea.Top
+$script:toastTimer = $null
+$script:lastToastTs = 0
+
+function Slide-CardTo([double]$targetTop, [int]$ms) {
+  try {
+    $fromTop = $window.Top
+    $total = [Math]::Max(6, [int]($ms / 16))
+    $script:slideStep = 0
+    $script:slideFrom = $fromTop
+    $script:slideTo = $targetTop
+    $script:slideTotal = $total
+    if ($null -eq $script:slideTimer) {
+      $script:slideTimer = New-Object System.Windows.Threading.DispatcherTimer
+      $script:slideTimer.Interval = [TimeSpan]::FromMilliseconds(16)
+      $script:slideTimer.Add_Tick({
+        try {
+          $script:slideStep = $script:slideStep + 1
+          $p = [Math]::Min(1.0, $script:slideStep / [double]$script:slideTotal)
+          $e = 1.0 - [Math]::Pow(1.0 - $p, 2)
+          $window.Top = $script:slideFrom + ($script:slideTo - $script:slideFrom) * $e
+          if ($script:slideStep -ge $script:slideTotal) { $script:slideTimer.Stop() }
+        } catch { $script:slideTimer.Stop() }
+      })
+    }
+    $script:slideTimer.Start()
+    LogIt ('slide: ' + [int]$fromTop + ' -> ' + [int]$targetTop)
+  } catch {
+    LogIt ('slide error: ' + $_.Exception.Message)
+  }
+}
+
+function Hide-CardForToast {
+  if (-not $script:shown) { return $false }
+  $h = 0
+  try { $h = $window.ActualHeight } catch { }
+  if ($h -le 0) { $h = 140 }
+  $script:cardOffscreen = $true
+  Slide-CardTo ($script:waTop - $h - 24) 240
+  return $true
+}
+
+function Restore-CardAfterToast {
+  if (-not $script:cardOffscreen) { return }
+  $script:cardOffscreen = $false
+  if (-not $script:shown) { return }
+  Slide-CardTo ($script:waTop - 4) 240
+}
+
+function Close-ToastWindow {
+  if ($null -ne $script:toastTimer) {
+    try { $script:toastTimer.Stop() } catch { }
+    $script:toastTimer = $null
+  }
+  if ($null -ne $script:toastWin) {
+    try { $script:toastWin.Close() } catch { }
+    $script:toastWin = $null
+  }
+}
+
+function Close-ToastCard {
+  LogIt 'close: 1'
+  try { Close-ToastWindow } catch { LogIt ('close win err: ' + $_.Exception.Message) }
+  LogIt 'close: 2'
+  try { Restore-CardAfterToast } catch { LogIt ('close restore err: ' + $_.Exception.Message + ' @' + $_.InvocationInfo.ScriptLineNumber) }
+  LogIt 'close: 3'
+}
+
+function Show-ToastCard([string]$title, [string]$body) {
+  Close-ToastWindow
+  try {
+    $tw = New-Object System.Windows.Window
+    $tw.WindowStyle = 'None'
+    $tw.AllowsTransparency = $true
+    $tw.Background = (& $brush '#00000000')
+    $tw.ShowInTaskbar = $false
+    $tw.ShowActivated = $false
+    $tw.ResizeMode = 'NoResize'
+    $tw.Topmost = $true
+    $tw.SizeToContent = 'Height'
+    $tw.WindowStartupLocation = 'Manual'
+    $tw.FontFamily = $font
+
+    $bd = New-Object System.Windows.Controls.Border
+    $bd.CornerRadius = New-Object System.Windows.CornerRadius 8
+    $bd.Background = & $brush $script:cBg
+    $bd.BorderBrush = & $brush $script:cBorder
+    $bd.BorderThickness = New-Object System.Windows.Thickness 1
+    $bd.Padding = New-Object System.Windows.Thickness 16, 10, 16, 10
+
+    $sp = New-Object System.Windows.Controls.StackPanel
+
+    $t1 = New-Object System.Windows.Controls.TextBlock
+    $t1.Text = $title
+    $t1.FontSize = 15
+    $t1.FontWeight = 'Bold'
+    $t1.Foreground = & $brush '#FFF2F4F8'
+    $t1.TextWrapping = 'NoWrap'
+    [void]$sp.Children.Add($t1)
+
+    if (-not [string]::IsNullOrEmpty($body)) {
+      $t2 = New-Object System.Windows.Controls.TextBlock
+      $t2.Text = $body
+      $t2.FontSize = 11.5
+      $t2.Margin = New-Object System.Windows.Thickness 0, 4, 0, 0
+      $t2.Foreground = & $brush '#FFB9C2D0'
+      $t2.TextWrapping = 'NoWrap'
+      [void]$sp.Children.Add($t2)
+    }
+
+    $bd.Child = $sp
+    $tw.Content = $bd
+
+    # 宽度按内容自适应
+    $sp.Measure((New-Object System.Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)))
+    $need = [Math]::Max(220.0, $sp.DesiredSize.Width + 34.0)
+    $tw.Width = $need
+
+    $wa2 = [System.Windows.SystemParameters]::WorkArea
+    $tw.Left = $wa2.Left + (($wa2.Width - $need) / 2)
+    $tw.Top = $wa2.Top - 4
+    $tw.Show()
+
+    $script:toastWin = $tw
+    $tt2 = New-Object System.Windows.Threading.DispatcherTimer
+    $tt2.Interval = [TimeSpan]::FromMilliseconds($ToastMs)
+    $script:toastTimer = $tt2
+    $tt2.Add_Tick({
+      try {
+        if ($null -ne $script:toastTimer) { $script:toastTimer.Stop() }
+        Close-ToastCard
+      } catch {
+        LogIt ('toast close error: ' + $_.Exception.Message)
+      }
+    })
+    $tt2.Start()
+    $script:toastTimer = $tt2
+    LogIt ('toast shown: ' + $title + ' | ' + $body)
+  } catch {
+    LogIt ('toast error: ' + $_.Exception.Message)
+  }
+}
+
+function Poll-ToastFile {
+  try {
+    if (-not (Test-Path -LiteralPath $ToastFile)) { return }
+    $raw = ''
+    try { $raw = [IO.File]::ReadAllText($ToastFile) } catch { return }
+    if ([string]::IsNullOrWhiteSpace($raw)) { return }
+    $obj = $null
+    try { $obj = $raw | ConvertFrom-Json } catch { return }
+    if ($null -eq $obj) { return }
+    $ts = 0
+    try { $ts = [int64]$obj.ts } catch { }
+    if ($ts -le $script:lastToastTs) { return }
+    $script:lastToastTs = $ts
+    Hide-CardForToast | Out-Null
+    Show-ToastCard ([string]$obj.title) ([string]$obj.body)
+  } catch {
+    LogIt ('toast poll error: ' + $_.Exception.Message)
+  }
+}
+
 # ---------- poll loop ----------
 $script:timer = New-Object System.Windows.Threading.DispatcherTimer
 $script:timer.Interval = [TimeSpan]::FromMilliseconds($IntervalMs)
@@ -1785,6 +1958,23 @@ if ($Toast) {
 } else {
   $script:timer.Start()
 }
+
+function Start-ToastPolling {
+  if ([string]::IsNullOrEmpty($ToastFile)) { return }
+  if (Test-Path -LiteralPath $ToastFile) {
+    try {
+      $pre = [IO.File]::ReadAllText($ToastFile) | ConvertFrom-Json
+      if ($null -ne $pre) { $script:lastToastTs = [int64]$pre.ts }
+    } catch { }
+  }
+  $script:toastPoll = New-Object System.Windows.Threading.DispatcherTimer
+  $script:toastPoll.Interval = [TimeSpan]::FromMilliseconds(400)
+  $script:toastPoll.Add_Tick({ Poll-ToastFile })
+  $script:toastPoll.Start()
+  LogIt ('toast file polling: ' + $ToastFile)
+}
+
+if (-not $Toast) { Start-ToastPolling }
 
 LogIt 'ui ready'
 try { $app.Run() } catch { LogIt ('app.Run failed: ' + $_.Exception.Message) }
