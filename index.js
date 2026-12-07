@@ -57,6 +57,8 @@ export function apply(ctx, config) {
   const overflow = options.overflow === 'marquee' ? 'marquee' : (options.overflow === 'elide' ? 'elide' : 'fit')
   const fadeRaw = Number(options.fadeMs)
   const fadeMs = Number.isFinite(fadeRaw) && fadeRaw >= 0 ? fadeRaw : 3000
+  const toastRaw = Number(options.toastMs)
+  const toastMs = Number.isFinite(toastRaw) ? Math.max(TOAST_MIN_MS, toastRaw) : 2600
 
   const args = [
     '-STA',
