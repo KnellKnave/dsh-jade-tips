@@ -1732,6 +1732,7 @@ function Close-ToastCard {
       try {
         if ($null -ne $script:toastRestore) { $script:toastRestore.Stop() }
         $sameTarget = ([string]$script:lastKey -eq [string]$script:toastKey)
+        if ($script:pinned) { $sameTarget = $true }
         if ($null -ne $script:savedCard -and $script:shown -and $sameTarget) {
           $script:toastMode = $false
           Set-CardView $script:savedCard
@@ -1768,6 +1769,7 @@ function Show-ToastCard([string]$title, [string]$body) {
     $t.Add_Tick({
       try {
         if ($null -ne $script:toastTimer) { $script:toastTimer.Stop() }
+        if ($script:faded) { Exit-Fade }
         $script:toastMode = $true
         Set-CardView @{ title = $script:toastPayload.title; kind = ''; sub = ''; meta = $script:toastPayload.body; copy = '' }
         $script:toastMode = $false
