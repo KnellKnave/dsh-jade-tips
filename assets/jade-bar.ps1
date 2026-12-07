@@ -590,6 +590,7 @@ function Set-CardView($card) {
   $script:previewable = ($card.previewable -ne $false)
   $script:subTb = $null
   $script:subFull = ''
+  $script:currentCard = $card
   $panel.Children.Clear()
   $script:lastCopyPath = [string]$card.copy
   LogIt ('card: ' + $card.title + ' | copy=' + $script:lastCopyPath)
@@ -1544,6 +1545,7 @@ function Show-Bar {
 }
 
 function Hide-Bar {
+  if ($script:toastOpen) { return }
   if ($script:pinned) { return }
   if ($script:shown) {
     $window.Hide()
@@ -1602,6 +1604,12 @@ function Resolve-ExplorerPath([IntPtr]$rootHwnd, [string]$name) {
 
 # ---------- in-process toast (command file) ----------
 $script:toastWin = $null
+$script:toastHold = $null
+$script:toastRestore = $null
+$script:toastOpen = $false
+$script:savedCard = $null
+$script:currentCard = $null
+$script:toastPayload = $null
 $script:slideTimer = $null
 $script:slideStep = 0
 $script:slideFrom = 0.0
@@ -1672,80 +1680,80 @@ function Close-ToastWindow {
 }
 
 function Close-ToastCard {
-  try { Close-ToastWindow } catch { LogIt ('toast close error: ' + $_.Exception.Message) }
-  try { Restore-CardAfterToast } catch { LogIt ('toast restore error: ' + $_.Exception.Message) }
+  try {
+    if ($null -ne $script:toastHold) { try { $script:toastHold.Stop() } catch { }; $script:toastHold = $null }
+    if ($null -ne $script:toastTimer) { try { $script:toastTimer.Stop() } catch { }; $script:toastTimer = $null }
+    if (-not $script:toastOpen) { return }
+    $script:toastOpen = $false
+    $h = 0
+    try { $h = $window.ActualHeight } catch { }
+    if ($h -le 0) { $h = 140 }
+    Slide-CardTo ($script:waTop - $h - 30) 160
+    $rt = New-Object System.Windows.Threading.DispatcherTimer
+    $rt.Interval = [TimeSpan]::FromMilliseconds(180)
+    $script:toastRestore = $rt
+    $rt.Add_Tick({
+      try {
+        if ($null -ne $script:toastRestore) { $script:toastRestore.Stop() }
+        if ($null -ne $script:savedCard -and $script:shown) {
+          $script:toastMode = $false
+          Set-CardView $script:savedCard
+          Slide-CardTo ($script:waTop - 4) 200
+          LogIt 'toast: card restored'
+        } else {
+          Hide-Bar
+          LogIt 'toast: hidden after toast'
+        }
+      } catch {
+        LogIt ('toast restore error: ' + $_.Exception.Message)
+      }
+    })
+    $rt.Start()
+  } catch {
+    LogIt ('toast close error: ' + $_.Exception.Message)
+  }
 }
 
 function Show-ToastCard([string]$title, [string]$body) {
-  Close-ToastWindow
   try {
-    $tw = New-Object System.Windows.Window
-    $tw.WindowStyle = 'None'
-    $tw.AllowsTransparency = $true
-    $tw.Background = (& $brush '#00000000')
-    $tw.ShowInTaskbar = $false
-    $tw.ShowActivated = $false
-    $tw.ResizeMode = 'NoResize'
-    $tw.Topmost = $true
-    $tw.SizeToContent = 'Height'
-    $tw.WindowStartupLocation = 'Manual'
-    $tw.FontFamily = $font
-
-    $bd = New-Object System.Windows.Controls.Border
-    $bd.CornerRadius = New-Object System.Windows.CornerRadius 8
-    $bd.Background = & $brush $script:cBg
-    $bd.BorderBrush = & $brush $script:cBorder
-    $bd.BorderThickness = New-Object System.Windows.Thickness 1
-    $bd.Padding = New-Object System.Windows.Thickness 16, 10, 16, 10
-
-    $sp = New-Object System.Windows.Controls.StackPanel
-
-    $t1 = New-Object System.Windows.Controls.TextBlock
-    $t1.Text = $title
-    $t1.FontSize = 15
-    $t1.FontWeight = 'Bold'
-    $t1.Foreground = & $brush '#FFF2F4F8'
-    $t1.TextWrapping = 'NoWrap'
-    [void]$sp.Children.Add($t1)
-
-    if (-not [string]::IsNullOrEmpty($body)) {
-      $t2 = New-Object System.Windows.Controls.TextBlock
-      $t2.Text = $body
-      $t2.FontSize = 11.5
-      $t2.Margin = New-Object System.Windows.Thickness 0, 4, 0, 0
-      $t2.Foreground = & $brush '#FFB9C2D0'
-      $t2.TextWrapping = 'NoWrap'
-      [void]$sp.Children.Add($t2)
-    }
-
-    $bd.Child = $sp
-    $tw.Content = $bd
-
-    # 宽度按内容自适应
-    $sp.Measure((New-Object System.Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)))
-    $need = [Math]::Max(220.0, $sp.DesiredSize.Width + 34.0)
-    $tw.Width = $need
-
-    $wa2 = [System.Windows.SystemParameters]::WorkArea
-    $tw.Left = $wa2.Left + (($wa2.Width - $need) / 2)
-    $tw.Top = $wa2.Top - 4
-    $tw.Show()
-
-    $script:toastWin = $tw
-    $tt2 = New-Object System.Windows.Threading.DispatcherTimer
-    $tt2.Interval = [TimeSpan]::FromMilliseconds($ToastMs)
-    $script:toastTimer = $tt2
-    $tt2.Add_Tick({
+    Close-ToastWindow
+    $script:savedCard = $script:currentCard
+    $script:toastOpen = $true
+    $h = 0
+    try { $h = $window.ActualHeight } catch { }
+    if ($h -le 0) { $h = 140 }
+    $script:toastPayload = @{ title = $title; body = $body }
+    Slide-CardTo ($script:waTop - $h - 30) 160
+    $t = New-Object System.Windows.Threading.DispatcherTimer
+    $t.Interval = [TimeSpan]::FromMilliseconds(180)
+    $script:toastTimer = $t
+    $t.Add_Tick({
       try {
         if ($null -ne $script:toastTimer) { $script:toastTimer.Stop() }
-        Close-ToastCard
+        $script:toastMode = $true
+        Set-CardView @{ title = $script:toastPayload.title; kind = ''; sub = ''; meta = $script:toastPayload.body; copy = '' }
+        $script:toastMode = $false
+        if (-not $script:shown) { Show-Bar }
+        $window.Top = $script:waTop - 44
+        Slide-CardTo ($script:waTop - 4) 200
+        $ht = New-Object System.Windows.Threading.DispatcherTimer
+        $ht.Interval = [TimeSpan]::FromMilliseconds($ToastMs)
+        $script:toastHold = $ht
+        $ht.Add_Tick({
+          try {
+            if ($null -ne $script:toastHold) { $script:toastHold.Stop() }
+            Close-ToastCard
+          } catch {
+            LogIt ('toast hold error: ' + $_.Exception.Message)
+          }
+        })
+        $ht.Start()
+        LogIt ('toast shown: ' + $title + ' | ' + $body)
       } catch {
-        LogIt ('toast close error: ' + $_.Exception.Message)
+        LogIt ('toast swap error: ' + $_.Exception.Message)
       }
     })
-    $tt2.Start()
-    $script:toastTimer = $tt2
-    LogIt ('toast shown: ' + $title + ' | ' + $body)
+    $t.Start()
   } catch {
     LogIt ('toast error: ' + $_.Exception.Message)
   }
@@ -1893,6 +1901,7 @@ $tick = {
     }
   }
 
+  if ($script:toastOpen) { return }
   if (-not $script:shown -and ((Get-Date) - $script:since).TotalMilliseconds -ge $DwellMs) {
     try {
       $pn1 = $null; $pn2 = $null; $pa = 0; $pb = 0; $pc = 0; $pd = 0
