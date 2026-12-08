@@ -107,6 +107,16 @@ pnpm add link:/path/to/dsh-jade-tips
 - 文件夹与回收站预览最多列出 18 项（双列 24 项）
 - 用途查询依赖网络；无网时只显示已缓存的结果
 
+## 开发
+
+改动后推送前，先跑一遍自检（等价于 CI 的检查内容）：
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1
+```
+
+它做三件事：`index.js` 的 JS 语法、`assets/jade-bar.ps1` 的 PowerShell 语法、配置文件能否解析。任何一项失败都不会静默通过。
+
 ## 许可证
 
 [MIT](./LICENSE)
